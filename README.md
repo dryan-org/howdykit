@@ -56,6 +56,21 @@ target that only needs "is setup done" can depend on just this.
   `false` and `allRequiredSatisfied` stays `false`; it never counts as
   granted. A non-skippable step is acknowledge-only (an info screen) and
   is normally not required.
+- **`SharingConsent`**: the one question every app asks the same way, "Share
+  usage data and crash reports", as an ordinary `OnboardingStorage` record: `true`
+  shares, `false` does not, `nil` means never asked. The onboarding answer and the app's
+  later setting are the same record, so there is nothing to sync. Built from the app's
+  bundle ID and the same storage as its `OnboardingFlow`.
+  - `SharingConsent.stepID(bundleID:)`: the conventional ID, `<bundleID>.sharing`.
+    `SharingConsent.stepConfig(bundleID:)` is its config: not required, skippable
+    (leaving it unanswered records `false`).
+  - `isOn`: true only when the record is `true`. `hasAnswered`: the record is not
+    `nil`. `setOn(_:)`: for the app's menu toggle or CLI; setting it either way counts
+    as answered.
+  - The strings are public constants, so no app retypes them:
+    `settingTitle` (`Share usage data and crash reports`, for the menu item or
+    settings row), `pageTitle`, `pageExplanation(appName:)`, `shareButtonTitle`
+    (`Share`) and `dontShareButtonTitle` (`Don't Share`).
 
 ## View layer (`HowdyKitUI`, a separate product)
 
@@ -117,6 +132,79 @@ layer never compiles SwiftUI it doesn't use.
   through `flow.reconcile` before paging, and again when the app becomes
   active, so they never get a page. This is the turnkey piece: every app gets
   the same flow mechanics, not just the same per-step look.
+- **`OnboardingSharingConsentView`**: the consent page for `SharingConsent`, built from
+  `OnboardingStepView` and the strings above. Share records `true`, Don't Share records
+  `false`, and both then call `advance`. Takes the flow, the step's ID, the app's display
+  name and an optional header icon (an SF Symbol name, `nil` for none). Add it to an
+  `OnboardingFlowView` like any other step, with `SharingConsent.stepConfig(bundleID:)`
+  in the flow's `steps`.
+- **`OnboardingWindow`** (macOS only, compiled out elsewhere): shows an onboarding flow
+  in a window of its own, for an app with no SwiftUI scene, such as an `.accessory`
+  menu bar or launchd-started background app. A titled, fixed-size window, centered, with
+  the app activated and the window in front. It keeps itself alive while open, and there
+  is one at a time (presenting again brings the open one to the front). When the flow
+  finishes it closes. If the user closes it first, every step still unanswered is
+  recorded as a swipe past it would (`flow.recordIfNeeded(leaving:)`, the welcome counts
+  as seen). Either way `completion` runs once, with `true` if the flow finished. Call it
+  only when `flow.needsOnboarding` is true. `@MainActor`, so it is called from
+  `@MainActor` AppKit code; the `finish` closure its `content` receives goes to the
+  flow view's `onFinished`.
+
+  ```swift
+  import AppKit
+  import HowdyKit
+  import HowdyKitUI
+  import SwiftUI
+
+  @MainActor
+  final class AppDelegate: NSObject, NSApplicationDelegate {
+      static let bundleID = "com.example.app"
+      let tipsID = OnboardingStepID("\(Self.bundleID).info.tips")
+      let sharing: SharingConsent
+      let flow: OnboardingFlow
+
+      override init() {
+          let storage = UserDefaultsOnboardingStorage(keyPrefix: "app.")
+          sharing = SharingConsent(bundleID: Self.bundleID, storage: storage)
+          flow = OnboardingFlow(
+              steps: [
+                  OnboardingStepConfig(id: tipsID, isRequired: false, isSkippable: false),
+                  SharingConsent.stepConfig(bundleID: Self.bundleID),
+              ],
+              storage: storage
+          )
+          super.init()
+      }
+
+      func applicationDidFinishLaunching(_ notification: Notification) {
+          NSApplication.shared.setActivationPolicy(.accessory)
+          guard flow.needsOnboarding else { return }
+          let flow = self.flow
+          let tipsID = self.tipsID
+          let sharingID = sharing.stepID
+          OnboardingWindow.present(
+              flow: flow,
+              title: "Example",
+              completion: { finished in /* start the app's work */ }
+          ) { finish in
+              OnboardingFlowView(flow: flow, onFinished: finish) { step, advance in
+                  switch step.id {
+                  case tipsID:
+                      TipsStep(flow: flow, stepID: step.id, advance: advance)
+                  case sharingID:
+                      OnboardingSharingConsentView(
+                          flow: flow, stepID: step.id, appName: "Example", advance: advance)
+                  default:
+                      EmptyView()
+                  }
+              }
+          }
+      }
+  }
+  ```
+
+  Later, the app's own toggle reads and writes the same record:
+  `sharing.isOn`, `sharing.setOn(true)`, titled `SharingConsent.settingTitle`.
 
 All three are genuinely turnkey. An app can still build its own container
 instead (a branching `NavigationStack`, a tvOS focus-driven push flow) when
