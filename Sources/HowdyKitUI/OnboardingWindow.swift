@@ -8,8 +8,9 @@ import SwiftUI
 /// policy (a menu bar app, a launchd-started background app) that has no main
 /// window to host `OnboardingFlowView`.
 ///
-/// The window is titled with the app's name, a fixed size, centered, and
-/// brought to the front with the app activated. The window object keeps
+/// The window is titled with the app's name, a fixed size, centered on the
+/// screen the pointer is on, and kept in front of other windows until it is
+/// answered or closed. The window object keeps
 /// itself alive while open, so the caller needs no reference. One window at a
 /// time: presenting while one is open brings that one to the front and
 /// returns it.
@@ -86,6 +87,10 @@ public final class OnboardingWindow: NSObject, NSWindowDelegate {
         window.title = title
         // The window object owns its own lifetime through `open`, not AppKit's close-time release.
         window.isReleasedWhenClosed = false
+        // Shown once and unanswered until the user acts, so it stays above other windows and follows them
+        // across Spaces instead of being lost behind them.
+        window.level = .floating
+        window.collectionBehavior = [.moveToActiveSpace]
         window.delegate = self
     }
 
@@ -95,7 +100,6 @@ public final class OnboardingWindow: NSObject, NSWindowDelegate {
         controller.sizingOptions = []
         window.contentViewController = controller
         window.setContentSize(contentSize)
-        window.center()
     }
 
     /// Closes the window as a finished flow. The flow view's `onFinished`.
@@ -105,8 +109,24 @@ public final class OnboardingWindow: NSObject, NSWindowDelegate {
     }
 
     private func bringToFront() {
+        place()
         NSApplication.shared.activate()
         window.makeKeyAndOrderFront(nil)
+        // A background agent is not the active app and macOS will not let it take over, so `activate()` alone
+        // leaves the window behind whatever the user is working in. This puts it in front without activating.
+        window.orderFrontRegardless()
+    }
+
+    /// Centers the window on the screen the pointer is on. `NSWindow.center()` uses the main screen, which an
+    /// agent with no key window does not reliably have: the window came up at the left edge of a display.
+    private func place() {
+        let pointer = NSEvent.mouseLocation
+        let screen =
+            NSScreen.screens.first { $0.frame.contains(pointer) } ?? NSScreen.main ?? NSScreen.screens.first
+        guard let visible = screen?.visibleFrame else { return }
+        let size = window.frame.size
+        window.setFrameOrigin(
+            NSPoint(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2))
     }
 
     public func windowWillClose(_ notification: Notification) {
