@@ -28,7 +28,11 @@ struct OnboardingFooter: View {
         VStack(spacing: theme.footerActionSpacing) {
             Group {
                 if primary.isProminent {
+                    #if os(macOS)
+                    primaryButton.buttonStyle(FilledButtonStyle(fill: theme.accentColor))
+                    #else
                     primaryButton.buttonStyle(.borderedProminent)
+                    #endif
                 } else {
                     primaryButton.buttonStyle(.bordered)
                 }
@@ -76,3 +80,24 @@ struct OnboardingFooter: View {
         }
     }
 }
+
+#if os(macOS)
+/// The main button on macOS, drawn by hand. The system's prominent style dims to gray whenever its window is not
+/// the key window, and an onboarding window shown by a background agent rarely is: the button all but vanished.
+/// This fill is the theme's accent in every window state.
+private struct FilledButtonStyle: ButtonStyle {
+    let fill: Color
+
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.body.weight(.medium))
+            .padding(.vertical, 7)
+            .padding(.horizontal, 16)
+            .background(Capsule().fill(fill.opacity(configuration.isPressed ? 0.75 : 1)))
+            .opacity(isEnabled ? 1 : 0.5)
+            .contentShape(Capsule())
+    }
+}
+#endif
