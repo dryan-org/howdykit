@@ -63,7 +63,11 @@ public final class OnboardingWindow: NSObject, NSWindowDelegate {
         }
         let presented = OnboardingWindow(flow: flow, title: title, contentSize: contentSize, completion: completion)
         let root = content { [presented] in presented.finish() }
-        presented.install(AnyView(Themed(theme: theme) { root }), contentSize: contentSize)
+        // The window floats in front without its app being active, so it is rarely the key window. Controls in a
+        // window that is not key draw dimmed, which left the main button nearly invisible; here they always draw
+        // as they do in a key window.
+        presented.install(
+            AnyView(Themed(theme: theme) { root }.environment(\.controlActiveState, .key)), contentSize: contentSize)
         open = presented
         presented.bringToFront()
         return presented
