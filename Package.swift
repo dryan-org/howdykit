@@ -8,7 +8,8 @@ let package = Package(
         // (`@Observable`) is what makes `OnboardingFlow` itself reactive,
         // not just the views reading it.
         .iOS("27.0"),
-        .macOS("27.0"),
+        // macOS is one release lower: Wormhole still supports macOS 26.
+        .macOS("26.0"),
         .watchOS("27.0"),
         .tvOS("27.0"),
     ],
